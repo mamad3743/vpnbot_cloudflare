@@ -19,6 +19,8 @@ w("install.generated.js", `${head}export default ${JSON.stringify(install)};\n`)
 const miniapp = read("miniapp.part1.html") + read("miniapp.part2.html");
 w("miniapp.generated.js", `${head}export default ${JSON.stringify(miniapp)};\n`);
 
+w("pay.generated.js", `${head}export default ${JSON.stringify(read("pay.html"))};\n`);
+
 const schema = fs.readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
   .replace(/--[^\n]*/g, "")
   .split(";")

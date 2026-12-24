@@ -26,5 +26,8 @@ export default [
  "CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_id, id)",
  "CREATE INDEX IF NOT EXISTS idx_transactions_user_created ON transactions(user_id, created_at)",
  "CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)",
- "CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code)"
+ "CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code)",
+ "CREATE TABLE IF NOT EXISTS pay_sessions (\n  order_id INTEGER PRIMARY KEY,\n  amount INTEGER NOT NULL,\n  created_at INTEGER NOT NULL,\n  expires_at INTEGER NOT NULL\n)",
+ "CREATE TABLE IF NOT EXISTS pay_sms (\n  hash TEXT PRIMARY KEY,\n  at INTEGER NOT NULL\n)",
+ "CREATE INDEX IF NOT EXISTS idx_pay_sessions_amount ON pay_sessions (amount)"
 ];

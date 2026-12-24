@@ -8,6 +8,7 @@
  * Binding: DB (D1)
  */
 
+import { createPayment, handlePay } from "./pay.js";
 import { PANEL_TYPES, hydratePanel, randomId, isIpHost, customPort, panelCreateUser, panelUsage, panelRenew, panelTest, panelFindUser, panelRenewExisting, ownsSubscription, clearPanelCache } from "./panels.js";
 import { qrPng } from "./qr.js";
 import { getSettingCached, setSettingCached } from "./web/optimizer.js";
@@ -733,7 +734,7 @@ async function logOrderResult(env, order, result) {
     const p = order.product_id ? await env.DB.prepare("SELECT name FROM products WHERE id=?").bind(order.product_id).first() : null;
     const ext = order.ext_id ? await env.DB.prepare("SELECT username FROM ext_services WHERE id=?").bind(order.ext_id).first() : null;
     const kind = order.type === "topup" ? "شارژ کیف پول" : order.type === "renew" ? "تمدید" : "خرید";
-    const method = order.receipt_file_id ? "کارت‌به‌کارت" : "کیف پول";
+    const method = order.auto_paid ? "کارت‌به‌کارت خودکار" : order.receipt_file_id ? "کارت‌به‌کارت" : "کیف پول";
     if (!result.ok) {
       if (result.reason === "already") return;
       await logEvent(
@@ -1067,19 +1068,74 @@ async function startCardPayment(env, chatId, userId, orderId, amount) {
   const cardNumber = await getSetting(env, "card_number", "تنظیم نشده");
   const cardHolder = await getSetting(env, "card_holder", "");
   await setUserState(env, userId, { action: "awaiting_receipt", order_id: orderId });
+  const pay = await autoPay(env, orderId, amount);
   await sendMessage(
     env,
     chatId,
     [
-      `💳 لطفا مبلغ <b>${fmtMoney(amount)}</b> رو به شماره کارت زیر واریز کن:`,
+      `💳 لطفا مبلغ <b>${fmtMoney(pay?.amount ?? amount)}</b> رو به شماره کارت زیر واریز کن:`,
       ``,
       `<code>${escapeHtml(cardNumber)}</code>`,
       cardHolder ? `به نام: ${escapeHtml(cardHolder)}` : "",
       ``,
-      `بعد از واریز، عکس رسید رو همینجا بفرست تا ادمین تایید کنه.`,
-    ].filter(Boolean).join("\n")
+      pay
+        ? `⚠️ دقیقاً همین مبلغ رو تا ۱۵ دقیقه واریز کن (رُندش نکن) تا خودکار تایید بشه.\nاگه تایید نشد، عکس رسید رو همینجا بفرست.`
+        : `بعد از واریز، عکس رسید رو همینجا بفرست تا ادمین تایید کنه.`,
+    ].filter(Boolean).join("\n"),
+    pay ? { reply_markup: { inline_keyboard: [[{ text: "💳 درگاه پرداخت", url: pay.url }]] } } : {}
   );
 }
+
+// ---------- کارت‌به‌کارت خودکار ----------
+async function autoPay(env, orderId, amount) {
+  try {
+    return await createPayment(env, getOrigin(), orderId, amount);
+  } catch (e) {
+    console.error("autoPay", e); // خطای درگاه نباید جلوی پرداخت دستی رو بگیره
+    return null;
+  }
+}
+
+const adminIds = (env) => (env.ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+const orderButtons = (id) => ({
+  reply_markup: { inline_keyboard: [[{ text: "✅ تایید", callback_data: `adm:ord_ok:${id}` }, { text: "❌ رد", callback_data: `adm:ord_no:${id}` }]] },
+});
+
+const payHooks = (env) => ({
+  getCard: () => getSetting(env, "card_number", ""),
+  notify: async (msg) => {
+    for (const a of adminIds(env)) await sendMessage(env, a, escapeHtml(msg));
+  },
+  review: async (body, balance, order) => {
+    const rows = [];
+    if (order) rows.push(...orderButtons(order.id).reply_markup.inline_keyboard);
+    if (balance !== null) rows.push([{ text: "🔄 مانده با بانک یکیه، ثبتش کن", callback_data: `adm:paybal:${balance}` }]);
+    const msg = `🚨 پیامک تایید نشد (مانده با تراکنش قبلی نمی‌خونه؛ ممکنه جعلی باشه).\nقبل از هر دکمه، اپ بانک رو چک کن.${order ? `\nسفارش #${order.id}` : ""}\n\n${escapeHtml(body)}`;
+    for (const a of adminIds(env)) await sendMessage(env, a, msg, rows.length ? { reply_markup: { inline_keyboard: rows } } : {});
+  },
+  approve: async (order) => {
+    // شارژ کیف پول: کل مبلغ واریزی (با رقم‌های اضافه) به کیف پول میره
+    if (order.type === "topup") {
+      order.amount = order.pay_amount;
+      await env.DB.prepare("UPDATE orders SET amount=? WHERE id=? AND status='pending'").bind(order.amount, order.id).run();
+    }
+    const result = await fulfillOrder(env, { ...order, status: "pending", auto_paid: true });
+    if (!result.ok && result.reason === "already") return;
+    const raw = await getUserState(env, order.user_id);
+    if (raw && JSON.parse(raw).order_id === order.id) await clearUserState(env, order.user_id);
+    if (!result.ok) await sendMessage(env, order.user_id, "✅ واریز شما دریافت شد و سفارش در حال بررسی توسط ادمینه.");
+    for (const a of adminIds(env)) {
+      await sendMessage(
+        env,
+        a,
+        result.ok
+          ? `✅ سفارش #${order.id} خودکار تایید شد (${fmtMoney(order.pay_amount)})`
+          : `⚠️ پول سفارش #${order.id} واریز شده ولی تحویل ناموفق بود:\n${escapeHtml(reasonText(result))}`,
+        result.ok ? {} : orderButtons(order.id)
+      );
+    }
+  },
+});
 
 async function notifyAdminsNewReceipt(env, order, fileId) {
   const admins = (env.ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -3877,8 +3933,13 @@ async function handleAdminCallback(env, cq, chatId, messageId, adminId, data) {
         },
       });
     } else {
-      await sendMessage(env, chatId, `سفارش #${order.id} — ${fmtMoney(order.amount)} — بدون رسید ثبت‌شده`);
+      await sendMessage(env, chatId, `سفارش #${order.id} — ${fmtMoney(order.amount)} — بدون رسید ثبت‌شده`, orderButtons(order.id));
     }
+    return;
+  }
+  if (action === "paybal" && /^\d+$/.test(parts[2] || "")) {
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('pay_balance', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(parts[2]).run();
+    await answerCallback(env, cq.id, "مانده ثبت شد.", true);
     return;
   }
   if (action === "ord_ok") {
@@ -4462,7 +4523,7 @@ async function purchaseMiniApp(env, userId, productId, gb = null, days = null, a
 export const internals = {
   sendMessage, rawCall, escapeHtml, fmtMoney, isAdmin, reasonText,
   getSetting, setSetting, loadUiCfg, saveUiCfg, getLogCfg, saveLogCfg, logEvent, getUser, logUserTag,
-  fulfillOrder, purchaseMiniApp, ensureCatSchema, getPanel, getWheelPrizes, mainMenuKeyboard, clearPanelCache,
+  fulfillOrder, purchaseMiniApp, autoPay, ensureCatSchema, getPanel, getWheelPrizes, mainMenuKeyboard, clearPanelCache,
   MENU_ITEMS, DEFAULT_MENU_LAYOUT, LOG_TOPICS, DEFAULT_RULES_TEXT, DEFAULT_RULES_BTN, DEFAULT_WELCOME_TEXT, DEFAULT_WELCOME_BACK_TEXT, VALID_STYLES,
   PANEL_TYPES, panelTest, isIpHost,
   startBroadcast, stopBroadcast, runBroadcastTick, stateGet, stateDelete,
@@ -4539,6 +4600,10 @@ export default {
       }
       return new Response("ok");
     }
+
+    // ---------- درگاه کارت‌به‌کارت خودکار (/sms و /pay) ----------
+    const payResponse = await handlePay(request, env, payHooks(env));
+    if (payResponse) return payResponse;
 
     // ---------- مینی‌اپ مشتری‌ها ----------
     if (url.pathname === "/app" || url.pathname.startsWith("/app/")) return handleMiniApp(request, env, ctx, internals);

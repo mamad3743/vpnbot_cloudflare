@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>درگاه پرداخت TaTa VpN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #08070c;
+      --glass-bg: rgba(255, 255, 255, 0.035);
+      --glass-border: rgba(255, 255, 255, 0.09);
+      --text-main: #f4f4f5;
+      --text-muted: #a1a1aa;
+      --accent: #a855f7;
+      --accent-glow: rgba(168, 85, 247, 0.22);
+      --accent-hover: #c084fc;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: -15%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 340px;
+      height: 340px;
+      background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+      filter: blur(50px);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 410px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 28px 22px 24px;
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      position: relative;
+      z-index: 1;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .brand-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+
+    .header h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: var(--text-main);
+    }
+
+    .amount-section,
+    .card-section {
+      text-align: center;
+      padding: 18px 16px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--glass-border);
+      border-radius: 20px;
+      margin-bottom: 16px;
+    }
+
+    .label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .amount-toman {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--text-main);
+      line-height: 1.2;
+      letter-spacing: -0.5px;
+    }
+
+    .amount-toman span.unit {
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--accent);
+      margin-right: 4px;
+    }
+
+    .amount-rial {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 6px;
+      margin-bottom: 14px;
+    }
+
+    .card-number {
+      font-size: 1.28rem;
+      font-weight: 700;
+      direction: ltr;
+      letter-spacing: 1.5px;
+      color: var(--text-main);
+      margin: 10px 0 14px;
+      font-variant-numeric: tabular-nums;
+      user-select: all;
+    }
+
+    .copy-btn {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 14px;
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      background: rgba(168, 85, 247, 0.1);
+      color: var(--accent-hover);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(168, 85, 247, 0.18);
+      border-color: rgba(168, 85, 247, 0.45);
+    }
+
+    .copy-btn:active {
+      transform: scale(0.98);
+    }
+
+    .copy-btn.copied {
+      background: var(--accent);
+      color: #08070c;
+      border-color: var(--accent);
+    }
+
+    .copy-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .timer-section {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--glass-border);
+      margin-bottom: 8px;
+    }
+
+    .timer-text {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .timer-value {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--accent-hover);
+      direction: ltr;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 100%;
+      background: var(--accent);
+      border-radius: 99px;
+      transition: width 1s linear;
+    }
+
+    .expired-msg {
+      display: none;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--accent-hover);
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(168, 85, 247, 0.1);
+      border: 1px solid rgba(168, 85, 247, 0.25);
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 16px;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1><span class="brand-dot"></span>درگاه پرداخت TaTa VpN</h1>
+    </header>
+
+    <section class="amount-section">
+      <span class="label">مبلغ قابل پرداخت</span>
+      <div class="amount-toman">
+        <span id="amount-toman-display">__AMOUNT__</span><span class="unit">تومان</span>
+      </div>
+      <div class="amount-rial" id="amount-rial-display">معادل — ریال</div>
+      <button type="button" class="copy-btn" id="copy-amount-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+        </svg>
+        <span>کپی مبلغ (تومان)</span>
+      </button>
+    </section>
+
+    <section class="card-section">
+      <span class="label">شماره کارت مقصد</span>
+      <div class="card-number" id="card-display">__CARD__</div>
+      <button type="button" class="copy-btn" id="copy-card-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+        </svg>
+        <span>کپی شماره کارت</span>
+      </button>
+    </section>
+
+    <section>
+      <div class="timer-section">
+        <span class="timer-text">زمان باقی‌مانده</span>
+        <span class="timer-value" id="timer-display">00:00</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+      <div class="expired-msg" id="expired-msg">
+        مهلت پرداخت به پایان رسید. لطفاً مجدداً تلاش کنید.
+      </div>
+    </section>
+
+    <p class="footer-note">
+      لطفاً دقیقاً همین مبلغ را کارت‌به‌کارت کنید تا سفارش به‌صورت خودکار تأیید شود.
+    </p>
+  </main>
+
+  <script>
+    (function () {
+      const rawCard = "__CARD__";
+      const rawAmount = "__AMOUNT__";
+      const rawLeft = "__LEFT__";
+
+      const cleanCard = rawCard.replace(/\D/g, "");
+      const cardDisplayEl = document.getElementById("card-display");
+      if (cleanCard.length > 0) {
+        cardDisplayEl.textContent = cleanCard.match(/.{1,4}/g).join(" ");
+      }
+
+      const cleanAmountNum = parseInt(rawAmount.replace(/\D/g, ""), 10);
+      const amountTomanEl = document.getElementById("amount-toman-display");
+      const amountRialEl = document.getElementById("amount-rial-display");
+      const amountToCopy = !isNaN(cleanAmountNum) ? String(cleanAmountNum) : rawAmount;
+
+      if (!isNaN(cleanAmountNum)) {
+        amountTomanEl.textContent = cleanAmountNum.toLocaleString("en-US");
+        amountRialEl.textContent = "معادل " + (cleanAmountNum * 10).toLocaleString("en-US") + " ریال";
+      } else {
+        amountRialEl.textContent = "";
+      }
+
+      function copyText(text, btn) {
+        const originalText = btn.querySelector("span").textContent;
+        const onSuccess = () => {
+          btn.classList.add("copied");
+          btn.querySelector("span").textContent = "کپی شد!";
+          setTimeout(() => {
+            btn.classList.remove("copied");
+            btn.querySelector("span").textContent = originalText;
+          }, 1800);
+        };
+
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(onSuccess).catch(() => fallbackCopy(text, onSuccess));
+        } else {
+          fallbackCopy(text, onSuccess);
+        }
+      }
+
+      function fallbackCopy(text, callback) {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        try {
+          document.execCommand("copy");
+          callback();
+        } catch (err) {}
+        document.body.removeChild(textarea);
+      }
+
+      document.getElementById("copy-card-btn").addEventListener("click", function () {
+        copyText(cleanCard || rawCard, this);
+      });
+
+      document.getElementById("copy-amount-btn").addEventListener("click", function () {
+        copyText(amountToCopy, this);
+      });
+
+      const parsedLeft = parseInt(rawLeft.replace(/\D/g, ""), 10);
+      const totalSeconds = !isNaN(parsedLeft) ? parsedLeft : 600;
+      let remaining = totalSeconds;
+
+      const timerDisplayEl = document.getElementById("timer-display");
+      const progressBarEl = document.getElementById("progress-bar");
+      const expiredMsgEl = document.getElementById("expired-msg");
+
+      function updateTimer() {
+        const mins = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+        timerDisplayEl.textContent =
+          String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+
+        const percent = totalSeconds > 0 ? (remaining / totalSeconds) * 100 : 0;
+        progressBarEl.style.width = percent + "%";
+
+        if (remaining <= 0) {
+          clearInterval(timerInterval);
+          expiredMsgEl.style.display = "block";
+          document.getElementById("copy-card-btn").disabled = true;
+          document.getElementById("copy-amount-btn").disabled = true;
+          return;
+        }
+        remaining--;
+      }
+
+      const timerInterval = setInterval(updateTimer, 1000);
+      updateTimer();
+
+      async function checkStatus() {
+        try {
+          const r = await fetch(location.pathname + "/status", { cache: "no-store" });
+          if ((await r.json()).paid) {
+            clearInterval(timerInterval);
+            clearInterval(statusInterval);
+            timerDisplayEl.textContent = "✓";
+            expiredMsgEl.textContent = "✅ پرداخت تأیید شد. به ربات برگردید.";
+            expiredMsgEl.style.display = "block";
+          }
+        } catch (e) {}
+      }
+      const statusInterval = setInterval(checkStatus, 4000);
+      checkStatus();
+    })();
+  </script>
+</body>
+</html>

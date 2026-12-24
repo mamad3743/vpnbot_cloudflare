@@ -199,3 +199,16 @@ CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_
 CREATE INDEX IF NOT EXISTS idx_transactions_user_created ON transactions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code);
+
+-- درگاه کارت‌به‌کارت خودکار
+CREATE TABLE IF NOT EXISTS pay_sessions (
+  order_id INTEGER PRIMARY KEY,
+  amount INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pay_sms (
+  hash TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pay_sessions_amount ON pay_sessions (amount);

@@ -252,7 +252,8 @@ export async function handleMiniApp(request, env, ctx, I) {
     const username=product.panel_id?`t${String(uid).slice(-8)}${Date.now().toString(36).slice(-6)}`.slice(0,20):null;
     const ins=await env.DB.prepare("INSERT INTO orders(user_id,product_id,type,amount,status,gb,days,panel_username,created_at) VALUES(?,?,'purchase',?,'awaiting_receipt',?,?,?,?)").bind(uid,productId,amount,gb,days,username,Date.now()).run();
     if(couponCode) await env.DB.prepare("UPDATE coupons SET used_count=used_count+1 WHERE code=? COLLATE NOCASE AND enabled=1 AND (max_uses=0 OR used_count<max_uses)").bind(couponCode).run();
-    return json({ok:true,order_id:ins.meta.last_row_id,amount,card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
+    const pay=await I.autoPay(env,ins.meta.last_row_id,amount);
+    return json({ok:true,order_id:ins.meta.last_row_id,amount:pay?.amount??amount,pay_url:pay?.url||"",card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
   }
 
   // ---- ثبت خرید مستقیم داخل مینی‌اپ (پرداخت از کیف پول) ----
@@ -282,7 +283,8 @@ export async function handleMiniApp(request, env, ctx, I) {
     const card = await I.getSetting(env, "card_number", "");
     if (!card || card === "تنظیم نشده") return err("شماره کارت هنوز توسط مدیر تنظیم نشده.", 409);
     const ins = await env.DB.prepare("INSERT INTO orders(user_id,product_id,type,amount,status,created_at) VALUES(?,NULL,'topup',?,'awaiting_receipt',?)").bind(uid, amount, Date.now()).run();
-    return json({ok:true,order_id:ins.meta.last_row_id,amount,card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
+    const pay=await I.autoPay(env,ins.meta.last_row_id,amount);
+    return json({ok:true,order_id:ins.meta.last_row_id,amount:pay?.amount??amount,pay_url:pay?.url||"",card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
   }
 
   // ---- ارسال رسید از داخل مینی‌اپ ----
@@ -340,7 +342,8 @@ export async function handleMiniApp(request, env, ctx, I) {
     if(method==="card"){
       const card=await I.getSetting(env,"card_number","");if(!card||card==="تنظیم نشده")return err("شماره کارت تنظیم نشده.",409);
       const ins=await env.DB.prepare("INSERT INTO orders(user_id,product_id,type,amount,status,renew_of,gb,days,ext_id,created_at) VALUES(?,?,'renew',?,'awaiting_receipt',?,?,?,?,?)").bind(uid,productId,amount,kind==="o"?serviceId:null,gb,days,extId,Date.now()).run();
-      return json({ok:true,method:"card",order_id:ins.meta.last_row_id,amount,card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
+      const pay=await I.autoPay(env,ins.meta.last_row_id,amount);
+      return json({ok:true,method:"card",order_id:ins.meta.last_row_id,amount:pay?.amount??amount,pay_url:pay?.url||"",card_number:card,card_holder:await I.getSetting(env,"card_holder","")});
     }
     const debit=await env.DB.prepare("UPDATE users SET wallet_balance=wallet_balance-? WHERE id=? AND wallet_balance>=?").bind(amount,uid,amount).run();
     if(!(debit.meta?.changes>0))return err("موجودی کیف پول کافی نیست.",409,{insufficient:true});
