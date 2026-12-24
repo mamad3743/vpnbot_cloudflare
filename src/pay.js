@@ -66,7 +66,12 @@ async function handlePage(env, orderId, key, wantStatus) {
 async function handleSms(request, env, hooks) {
   if (!(await safeEqual(request.headers.get("X-Secret") || "", env.SMS_SECRET))) return text("forbidden", 403);
   const data = await request.json().catch(() => ({}));
-  if (String(data.from || "") !== env.BANK_SENDER) return text("ignored");
+  const norm = (v) => String(v || "").replace(/[\s"']/g, "").toLowerCase();
+  if (norm(data.from) !== norm(env.BANK_SENDER)) {
+    // فقط فرستنده گزارش میشه، نه متن پیامک (ممکنه رمز یک‌بارمصرف باشه)
+    await hooks.notify(`پیامکی رسید ولی فرستنده با BANK_SENDER یکی نیست.\nفرستنده‌ی دریافتی: ${data.from || "(خالی؛ Template برنامه رو چک کن)"}\nBANK_SENDER فعلی: ${env.BANK_SENDER}`);
+    return text("ignored");
+  }
   const body = String(data.text || "");
   const clean = body
     .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
