@@ -1,18 +1,95 @@
 // درگاه کارت‌به‌کارت با تایید خودکار از روی پیامک واریز بانک
-// فعال‌سازی: متغیرهای SMS_SECRET و BANK_SENDER (بدون این دو، ربات مثل قبل کار می‌کنه)
+// تنظیمات از پنل وب (تنظیمات ← عمومی ← درگاه) خونده میشه و داخل بکاپ هم هست
 import PAY_HTML from "./web/pay.generated.js";
 
 const TTL = 15 * 60 * 1000;
 const DAY = 86400000;
-// الگوی مبلغ واریز؛ با SMS_PATTERN طبق پیامک بانک خودت تنظیمش کن
-const DEFAULT_PATTERN = "(?:واریز\\s*:?\\s*\\+?|\\+)\\s*([\\d,]+)";
-const DEFAULT_DEBIT = "(?:برداشت\\s*:?\\s*-?|-)\\s*([\\d,]+)";
-const DEFAULT_BALANCE = "(?:مانده|موجودی)\\s*:?\\s*([\\d,]+)";
+// الگوهای داخلی (اول بلوبانک، بعد قالب‌های رایج). با SMS_PATTERN و ... میشه عوضشون کرد
+const DEPOSIT = ["([\\d,]+)\\D{0,40}?نشست", "(?:واریز\\s*:?\\s*\\+?|\\+)\\s*([\\d,]+)"];
+const DEBIT = ["([\\d,]+)\\D{0,40}?پر.د", "(?:برداشت\\s*:?\\s*-?|-)\\s*([\\d,]+)"];
+const BALANCE = ["(?:مانده|موجود.)\\D{0,10}?([\\d,]+)"];
+const find = (text, custom, defaults) => {
+  for (const p of custom ? [custom] : defaults) {
+    const m = text.match(new RegExp(p));
+    if (m) return num(m);
+  }
+  return null;
+};
 const num = (m) => (m ? Number(m[1].replace(/,/g, "")) : null);
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-export const payEnabled = (env) => String(env.SMS_SECRET || "").length >= 16 && !!env.BANK_SENDER;
+// کف و سقف شارژ کیف پول (تومان) — با TOPUP_MIN و TOPUP_MAX قابل تنظیمه
+export function topupLimits(env) {
+  const min = Math.max(1000, parseInt(env.TOPUP_MIN, 10) || 10000);
+  const max = Math.max(min, parseInt(env.TOPUP_MAX, 10) || 50000000);
+  return { min, max };
+}
+
+export const payEnabled = (env) => env.PAY_OFF !== "1" && String(env.SMS_SECRET || "").length >= 16 && !!env.BANK_SENDER;
+
+export const newSecret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+
+// متغیرهای درگاه (Variables) خودکار داخل دیتابیس کپی میشن تا همراه بکاپ منتقل بشن
+const PAY_VARS = {
+  PAY_OFF: ["pay_on", (v) => (v === "1" ? "0" : "1")],
+  SMS_SECRET: ["pay_secret", (v) => (v.length >= 16 ? v : "")],
+  BANK_SENDER: ["pay_sender", (v) => v],
+  SMS_UNIT: ["pay_unit", (v) => (v === "1" ? "1" : "10")],
+  TOPUP_MIN: ["topup_min", (v) => v],
+  TOPUP_MAX: ["topup_max", (v) => v],
+  SMS_PATTERN: ["pay_pattern", (v) => v],
+  SMS_DEBIT_PATTERN: ["pay_debit_pattern", (v) => v],
+  SMS_BALANCE_PATTERN: ["pay_balance_pattern", (v) => v],
+};
+
+// مقدار متغیر وقتی نوشته میشه که توی دیتابیس چیزی نباشه، یا خود متغیر نسبت به دفعه‌ی قبل عوض شده باشه.
+// پس چیزی که بعداً توی پنل ذخیره کنی، با متغیر قدیمی بازنویسی نمیشه.
+async function syncPayVars(env, raw, s) {
+  let seen = {};
+  try { seen = JSON.parse(s.pay_env_seen || "{}"); } catch {}
+  const writes = {};
+  for (const [name, [key, convert]] of Object.entries(PAY_VARS)) {
+    const value = convert(String(raw[name] ?? "").trim());
+    if (!String(raw[name] ?? "").trim() || !value) continue;
+    const changed = key in seen && seen[key] !== value;
+    if (!s[key] || changed) writes[key] = s[key] = value;
+    if (seen[key] !== value) {
+      seen[key] = value;
+      writes.pay_env_seen = JSON.stringify(seen);
+    }
+  }
+  for (const [key, value] of Object.entries(writes)) {
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key, value).run();
+  }
+}
+
+// تنظیمات ذخیره‌شده توی پنل روی env می‌شینه؛ اگه خالی بود همون متغیر محیطی
+export async function applyPaySettings(env) {
+  try {
+    const raw = env.PAY_RAW || env; // متغیرهای اصلی، نه مقدارهای ادغام‌شده
+    const keys = [...Object.values(PAY_VARS).map(([k]) => k), "pay_env_seen"];
+    const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map((k) => `'${k}'`).join(",")})`).all();
+    const s = Object.fromEntries(results.map((r) => [r.key, r.value]));
+    await syncPayVars(env, raw, s);
+    return {
+      ...env,
+      PAY_RAW: raw,
+      PAY_OFF: s.pay_on ? (s.pay_on === "0" ? "1" : "") : raw.PAY_OFF,
+      SMS_SECRET: s.pay_secret || raw.SMS_SECRET,
+      BANK_SENDER: s.pay_sender || raw.BANK_SENDER,
+      SMS_UNIT: s.pay_unit || raw.SMS_UNIT,
+      TOPUP_MIN: s.topup_min || raw.TOPUP_MIN,
+      TOPUP_MAX: s.topup_max || raw.TOPUP_MAX,
+      SMS_PATTERN: s.pay_pattern || raw.SMS_PATTERN,
+      SMS_DEBIT_PATTERN: s.pay_debit_pattern || raw.SMS_DEBIT_PATTERN,
+      SMS_BALANCE_PATTERN: s.pay_balance_pattern || raw.SMS_BALANCE_PATTERN,
+    };
+  } catch (e) {
+    console.error("pay settings", e?.message || e);
+    return env; // هنوز دیتابیس ساخته نشده
+  }
+}
 
 async function sign(env, orderId) {
   const key = await crypto.subtle.importKey("raw", enc.encode(env.SMS_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -78,9 +155,9 @@ async function handleSms(request, env, hooks) {
     .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
     .replace(/٬/g, ",")
     .trim();
-  const deposit = num(clean.match(new RegExp(env.SMS_PATTERN || DEFAULT_PATTERN)));
-  const debit = deposit === null ? num(clean.match(new RegExp(env.SMS_DEBIT_PATTERN || DEFAULT_DEBIT))) : null;
-  const balance = num(clean.match(new RegExp(env.SMS_BALANCE_PATTERN || DEFAULT_BALANCE)));
+  const deposit = find(clean, env.SMS_PATTERN, DEPOSIT);
+  const debit = deposit === null ? find(clean, env.SMS_DEBIT_PATTERN, DEBIT) : null;
+  const balance = find(clean, env.SMS_BALANCE_PATTERN, BALANCE);
   if (deposit === null && debit === null) {
     await hooks.notify(`پیامک بانک با الگو تطبیق نشد:\n${body}`);
     return text("no match");

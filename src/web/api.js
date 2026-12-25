@@ -1,3 +1,4 @@
+import { newSecret, topupLimits } from "../pay.js";
 /**
  * پنل وب مدیریت ربات — API + صفحه
  * مسیرها: /panel (صفحه)، /panel/login?t= (لینک ورود از ربات)، /api/* (JSON)
@@ -638,8 +639,17 @@ R("GET", "/api/settings", async ({ env, I }) => {
   const g = (k, d = "") => I.getSetting(env, k, d);
   const [ui, log, wheel] = await Promise.all([I.loadUiCfg(env), I.getLogCfg(env), I.getWheelPrizes(env)]);
   const { results: channels } = await env.DB.prepare("SELECT ref, title FROM channels").all();
+  let secret = env.SMS_SECRET || "";
+  if (secret.length < 16) secret = newSecret();
+  // کلید همیشه توی دیتابیس هم ذخیره میشه تا همراه بکاپ منتقل بشه
+  if ((await I.getSetting(env, "pay_secret", "")) !== secret) await I.setSetting(env, "pay_secret", secret);
+  const lim = topupLimits(env);
   return json({
     ok: true,
+    pay: {
+      on: env.PAY_OFF !== "1", sender: env.BANK_SENDER || "", unit: String(env.SMS_UNIT || 10), min: lim.min, max: lim.max,
+      url: ORIGIN ? `${ORIGIN}/sms` : "", headers: JSON.stringify({ "X-Secret": secret }),
+    },
     simple: {
       card_number: await g("card_number"), card_holder: await g("card_holder"), support_text: await g("support_text"),
       tutorial_text: await g("tutorial_text"), bot_display_name: await g("bot_display_name", "ربات فروش کانفیگ"),
@@ -664,6 +674,16 @@ const TG_HTML_OK = /^(?:[^<]|<\/?(?:b|strong|i|em|u|ins|s|strike|del|code|pre|a(
 R("POST", "/api/settings", async ({ env, body, I, session }) => {
   const b = await body();
   let menuToggle = null; // اگه وضعیت مینی‌اپ عوض شد، دکمه‌ی منوی تلگرام هم به‌روز میشه
+  if (b.pay) {
+    const p = b.pay, min = Math.round(num(p.min)), max = Math.round(num(p.max));
+    if (!(min >= 1000 && max >= min)) return err("حداقل شارژ باید از ۱۰۰۰ تومان بیشتر و از حداکثر کمتر باشه");
+    await I.setSetting(env, "pay_on", p.on ? "1" : "0");
+    await I.setSetting(env, "pay_sender", str(p.sender, 40).trim());
+    await I.setSetting(env, "pay_unit", String(p.unit) === "1" ? "1" : "10");
+    await I.setSetting(env, "topup_min", String(min));
+    await I.setSetting(env, "topup_max", String(max));
+    if (p.new_secret) await I.setSetting(env, "pay_secret", newSecret());
+  }
   if (b.simple) {
     for (const [k, max] of Object.entries(SIMPLE_KEYS)) if (k in b.simple) await I.setSetting(env, k, str(b.simple[k], max));
     if ("referral_percent" in b.simple) {

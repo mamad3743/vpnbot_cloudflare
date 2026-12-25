@@ -1,3 +1,4 @@
+import { topupLimits } from "../pay.js";
 /**
  * مینی‌اپ تلگرام (مخصوص مشتری‌ها) — /app و /app/api/*
  * ------------------------------------------------------
@@ -129,7 +130,7 @@ export async function handleMiniApp(request, env, ctx, I) {
       ok: true, registered: true, maintenance,
       user: { id: uid, name: row.first_name || v.user.first_name || "", username: row.username || v.user.username || "", wallet: row.wallet_balance || 0, referrals: row.referral_count || 0, admin },
       app: { title: cfg.title || (await I.getSetting(env, "bot_display_name", "")) || bot.name, accent: cfg.accent, banner: cfg.banner, sections: cfg.sections },
-      bot, percent: Number(percent) || 0, payment: { card_number: await I.getSetting(env, "card_number", ""), card_holder: await I.getSetting(env, "card_holder", "") }, refLink: bot.username ? `https://t.me/${bot.username}?start=${uid}` : "",
+      bot, percent: Number(percent) || 0, payment: { card_number: await I.getSetting(env, "card_number", ""), card_holder: await I.getSetting(env, "card_holder", "") }, topup: topupLimits(env), refLink: bot.username ? `https://t.me/${bot.username}?start=${uid}` : "",
       services, transferEnabled: ui.transfer_enabled !== false,
       texts: cfg.sections.support ? { support: await I.getSetting(env, "support_text", ""), tutorial: await I.getSetting(env, "tutorial_text", "") } : {},
     });
@@ -279,7 +280,8 @@ export async function handleMiniApp(request, env, ctx, I) {
     if (!cfg.sections.wallet) return err("کیف پول غیرفعاله.", 403);
     let body; try { body = await request.json(); } catch { return err("درخواست نامعتبره."); }
     const amount = Number(body.amount);
-    if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 50000000) return err("مبلغ شارژ باید بین ۱۰ هزار تا ۵۰ میلیون تومان باشه.");
+    const lim = topupLimits(env);
+    if (!Number.isSafeInteger(amount) || amount < lim.min || amount > lim.max) return err(`مبلغ شارژ باید بین ${lim.min.toLocaleString("en-US")} تا ${lim.max.toLocaleString("en-US")} تومان باشه.`);
     const card = await I.getSetting(env, "card_number", "");
     if (!card || card === "تنظیم نشده") return err("شماره کارت هنوز توسط مدیر تنظیم نشده.", 409);
     const ins = await env.DB.prepare("INSERT INTO orders(user_id,product_id,type,amount,status,created_at) VALUES(?,NULL,'topup',?,'awaiting_receipt',?)").bind(uid, amount, Date.now()).run();

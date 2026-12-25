@@ -8,7 +8,7 @@
  * Binding: DB (D1)
  */
 
-import { createPayment, handlePay } from "./pay.js";
+import { createPayment, handlePay, payEnabled, topupLimits, applyPaySettings } from "./pay.js";
 import { PANEL_TYPES, hydratePanel, randomId, isIpHost, customPort, panelCreateUser, panelUsage, panelRenew, panelTest, panelFindUser, panelRenewExisting, ownsSubscription, clearPanelCache } from "./panels.js";
 import { qrPng } from "./qr.js";
 import { getSettingCached, setSettingCached } from "./web/optimizer.js";
@@ -627,6 +627,7 @@ const sqlLit = (v) =>
   : typeof v === "bigint" ? String(v)
   : `'${String(v).replace(/'/g, "''")}'`;
 async function dumpDatabaseSql(env) {
+  await applyPaySettings(env); // متغیرهای درگاه قبل از بکاپ داخل دیتابیس ذخیره میشن
   const schema = (
     await env.DB.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name").all()
   ).results || [];
@@ -1294,15 +1295,25 @@ async function botIsOffFor(env, userId) {
 
 // ---------- لینک‌های عمیق (از مینی‌اپ): /start p_12 | renew_5 | svc_o_3 | topup | shop ----------
 const DEEP_LINK_RE = /^(p_\d+|renew_\d+|svc_[oe]_\d+|topup|shop)$/;
-function walletMenu(dbUser) {
-  const rows = [50000, 100000, 200000, 500000].map((a) => [{ text: fmtMoney(a), callback_data: `topup:${a}` }]);
+const cardLabel = (env) => (payEnabled(env) ? "💳 درگاه پرداخت (کارت‌به‌کارت)" : "💳 پرداخت کارت‌به‌کارت");
+const topupRangeText = (env) => {
+  const { min, max } = topupLimits(env);
+  return `حداقل ${fmtMoney(min)} و حداکثر ${fmtMoney(max)}`;
+};
+const inTopupRange = (env, amount) => {
+  const { min, max } = topupLimits(env);
+  return Number.isSafeInteger(amount) && amount >= min && amount <= max;
+};
+
+function walletMenu(env, dbUser) {
+  const rows = [50000, 100000, 200000, 500000].filter((a) => inTopupRange(env, a)).map((a) => [{ text: fmtMoney(a), callback_data: `topup:${a}` }]);
   rows.push([{ text: "✏️ مبلغ دلخواه", callback_data: "topupcustom" }]);
-  return { text: `💰 موجودی فعلی کیف پول: ${fmtMoney(dbUser.wallet_balance)}\n\nچقدر می‌خوای شارژ کنی؟`, extra: { reply_markup: { inline_keyboard: rows } } };
+  return { text: `💰 موجودی فعلی کیف پول: ${fmtMoney(dbUser.wallet_balance)}\n\nچقدر می‌خوای شارژ کنی؟\n(${topupRangeText(env)})`, extra: { reply_markup: { inline_keyboard: rows } } };
 }
 // همون جریان‌های موجود ربات رو اجرا می‌کنه؛ پیام مقصد = یک پیام «⏳» که جریان‌ها ویرایشش می‌کنن
 async function runDeepLink(env, from, chatId, deep, dbUser) {
   if (deep === "topup") {
-    const w = walletMenu(dbUser);
+    const w = walletMenu(env, dbUser);
     await sendMessage(env, chatId, w.text, w.extra);
     return;
   }
@@ -1581,7 +1592,7 @@ async function handleMessage(env, message) {
   }
 
   if (mk === "wallet") {
-    const w = walletMenu(dbUser);
+    const w = walletMenu(env, dbUser);
     await sendMessage(env, chatId, w.text, w.extra);
     return;
   }
@@ -2049,7 +2060,7 @@ async function showFixedPay(env, chatId, msgId, product, name) {
       reply_markup: {
         inline_keyboard: [
           [{ text: "💰 پرداخت از کیف پول", callback_data: `paywallet:${product.id}` }],
-          [{ text: "💳 پرداخت کارت‌به‌کارت", callback_data: `paycard:${product.id}` }],
+          [{ text: cardLabel(env), callback_data: `paycard:${product.id}` }],
           [{ text: "🔙 برگشت", callback_data: product.panel_id ? `bnm:${product.id}` : `bkp:${product.id}` }],
         ],
       },
@@ -2152,7 +2163,7 @@ async function showCustomSummary(env, chatId, userId, product, gb, days, extId =
       reply_markup: {
         inline_keyboard: [
           [{ text: "💰 پرداخت از کیف پول", callback_data: wCb }],
-          [{ text: "💳 پرداخت کارت‌به‌کارت", callback_data: cCb }],
+          [{ text: cardLabel(env), callback_data: cCb }],
           [{ text: "🔙 برگشت", callback_data: extId ? `xbd:${extId}:${product.id}:${trimNum(gb)}` : `cbn:${product.id}:${trimNum(gb)}:${days}` }],
         ],
       },
@@ -2169,8 +2180,8 @@ async function handleUserStateInput(env, chatId, userId, text, st) {
   }
   if (st.action === "awaiting_topup_amount") {
     const amount = parseMoney(text);
-    if (!amount || amount < 1000) {
-      await sendMessage(env, chatId, "لطفا یه مبلغ معتبر (به تومان) بفرست. برای لغو: /cancel");
+    if (!inTopupRange(env, amount)) {
+      await sendMessage(env, chatId, `مبلغ شارژ باید ${topupRangeText(env)} باشه. یه عدد دیگه بفرست یا /cancel`);
       return;
     }
     await clearUserState(env, userId);
@@ -3281,7 +3292,7 @@ async function handleCallback(env, cq) {
           reply_markup: {
             inline_keyboard: [
               [{ text: "💰 پرداخت از کیف پول", callback_data: `xw:${ext.id}:${product.id}` }],
-              [{ text: "💳 پرداخت کارت‌به‌کارت", callback_data: `xc:${ext.id}:${product.id}` }],
+              [{ text: cardLabel(env), callback_data: `xc:${ext.id}:${product.id}` }],
               [{ text: "🔙 برگشت", callback_data: `xpl:${ext.id}` }],
             ],
           },
@@ -3418,7 +3429,7 @@ async function handleCallback(env, cq) {
           reply_markup: {
             inline_keyboard: [
               [{ text: "💰 پرداخت از کیف پول", callback_data: `renewwallet:${base.id}` }],
-              [{ text: "💳 پرداخت کارت‌به‌کارت", callback_data: `renewcard:${base.id}` }],
+              [{ text: cardLabel(env), callback_data: `renewcard:${base.id}` }],
             ],
           },
         }
@@ -3440,6 +3451,10 @@ async function handleCallback(env, cq) {
   // ---------- شارژ کیف پول ----------
   if (data.startsWith("topup:")) {
     const amount = parseInt(data.split(":")[1], 10);
+    if (!inTopupRange(env, amount)) {
+      await answerCallback(env, cq.id, `مبلغ شارژ باید ${topupRangeText(env)} باشه.`, true);
+      return;
+    }
     const now = Date.now();
     const res = await env.DB.prepare(
       "INSERT INTO orders (user_id, product_id, type, amount, status, created_at) VALUES (?,NULL,'topup',?,'awaiting_receipt',?)"
@@ -4549,6 +4564,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     env = await resolveEnv(env); // متغیرهای محیطی + تنظیمات ذخیره‌شده‌ی نصب‌کننده
+    env = await applyPaySettings(env); // تنظیمات درگاه از پنل
     setOrigin(env, url.origin);
 
     if (request.method === "GET" && url.pathname === "/health") {
